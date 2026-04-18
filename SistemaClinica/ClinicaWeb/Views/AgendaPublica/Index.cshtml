@@ -1,0 +1,231 @@
+@{
+    Layout = null;
+    int idTenant = ViewBag.IdTenant ?? 0;
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reserva tu Cita</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        body { background: #f0f4f8; }
+        .card-wizard { max-width: 700px; margin: 40px auto; }
+        .step { display: none; }
+        .step.active { display: block; }
+        .badge-step { background: #0d6efd; color: #fff; border-radius: 50%; width: 28px; height: 28px;
+                      display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+        .slot-btn { margin: 3px; }
+        #alertMsg { display: none; }
+    </style>
+</head>
+<body>
+<div class="card-wizard">
+    <div class="card shadow">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">📅 Agenda tu Cita Médica</h5>
+        </div>
+        <div class="card-body">
+
+            <!-- Progreso -->
+            <div class="d-flex justify-content-between mb-4" id="stepper">
+                <span><span class="badge-step" id="s1">1</span> Especialidad</span>
+                <span><span class="badge-step" id="s2">2</span> Doctor</span>
+                <span><span class="badge-step" id="s3">3</span> Horario</span>
+                <span><span class="badge-step" id="s4">4</span> Tus datos</span>
+            </div>
+
+            <div id="alertMsg" class="alert"></div>
+
+            <!-- Paso 1: Especialidad -->
+            <div class="step active" id="step1">
+                <h6>Selecciona la especialidad</h6>
+                <select class="form-select mt-2" id="selEspecialidad">
+                    <option value="">Cargando...</option>
+                </select>
+                <button class="btn btn-primary mt-3" onclick="goStep2()">Siguiente →</button>
+            </div>
+
+            <!-- Paso 2: Doctor -->
+            <div class="step" id="step2">
+                <h6>Selecciona el doctor</h6>
+                <div id="listaDoctores" class="list-group mt-2"></div>
+                <button class="btn btn-secondary mt-3" onclick="showStep(1)">← Atrás</button>
+            </div>
+
+            <!-- Paso 3: Horario -->
+            <div class="step" id="step3">
+                <h6>Selecciona fecha y hora</h6>
+                <div id="listaFechas" class="mt-2"></div>
+                <button class="btn btn-secondary mt-3" onclick="showStep(2)">← Atrás</button>
+            </div>
+
+            <!-- Paso 4: Datos del paciente -->
+            <div class="step" id="step4">
+                <h6>Tus datos</h6>
+                <div class="mb-3">
+                    <label class="form-label">Cédula / Documento</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="txtCedula" placeholder="Ej: 12345678" />
+                        <button class="btn btn-outline-secondary" onclick="buscarPaciente()">Buscar</button>
+                    </div>
+                    <small class="text-muted">Si ya eres paciente, ingresa tu cédula y presiona Buscar.</small>
+                </div>
+                <div id="formPaciente">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Nombre</label>
+                            <input type="text" class="form-control" id="txtNombre" />
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Apellido</label>
+                            <input type="text" class="form-control" id="txtApellido" />
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Correo electrónico</label>
+                        <input type="email" class="form-control" id="txtCorreo" />
+                    </div>
+                </div>
+                <button class="btn btn-secondary mt-2" onclick="showStep(3)">← Atrás</button>
+                <button class="btn btn-success mt-2" onclick="confirmarReserva()">✅ Confirmar Reserva</button>
+            </div>
+
+            <!-- Confirmación -->
+            <div class="step text-center" id="stepOk">
+                <div class="py-4">
+                    <h2 class="text-success">🎉 ¡Cita Reservada!</h2>
+                    <p class="lead">Tu cita ha sido agendada correctamente.</p>
+                    <a href="/AgendaPublica/Index?idTenant=@idTenant" class="btn btn-primary">Reservar otra cita</a>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script src="~/lib/jquery/dist/jquery.min.js"></script>
+<script>
+    const idTenant = @idTenant;
+    let selectedDoctor = null;
+    let selectedSlot = null;
+    let selectedFecha = null;
+
+    function showAlert(msg, type) {
+        const el = $('#alertMsg');
+        el.removeClass().addClass('alert alert-' + type).text(msg).show();
+        setTimeout(() => el.hide(), 5000);
+    }
+
+    function showStep(n) {
+        $('.step').removeClass('active');
+        $('#step' + n).addClass('active');
+        $('.badge-step').css('opacity', '0.4');
+        for (let i = 1; i <= n; i++) $('#s' + i).css('opacity', '1');
+    }
+
+    // Cargar especialidades al inicio
+    $(function () {
+        $.get('/AgendaPublica/ListaEspecialidades?idTenant=' + idTenant, function (res) {
+            const sel = $('#selEspecialidad').empty().append('<option value="">-- Selecciona --</option>');
+            res.data.forEach(e => sel.append(`<option value="${e.idEspecialidad}">${e.nombre}</option>`));
+        });
+    });
+
+    function goStep2() {
+        const idEsp = $('#selEspecialidad').val();
+        if (!idEsp) { showAlert('Selecciona una especialidad', 'warning'); return; }
+        $.get(`/AgendaPublica/ListaDoctores?idEspecialidad=${idEsp}&idTenant=${idTenant}`, function (res) {
+            const lista = $('#listaDoctores').empty();
+            if (!res.data.length) { showAlert('No hay doctores disponibles para esta especialidad', 'info'); return; }
+            res.data.forEach(d => {
+                lista.append(`<button class="list-group-item list-group-item-action"
+                    onclick="selectDoctor(${d.idDoctor}, '${d.nombres} ${d.apellidos}')">
+                    👨‍⚕️ ${d.nombres} ${d.apellidos} — ${d.especialidad.nombre}
+                </button>`);
+            });
+            showStep(2);
+        });
+    }
+
+    function selectDoctor(id, nombre) {
+        selectedDoctor = { id, nombre };
+        $.get('/AgendaPublica/ListaHorario?idDoctor=' + id, function (res) {
+            const cont = $('#listaFechas').empty();
+            if (!res.data.length) { showAlert('El doctor no tiene horarios disponibles', 'info'); return; }
+            res.data.forEach(fa => {
+                const card = $(`<div class="mb-3"><strong>📆 ${fa.fecha}</strong><div class="mt-1"></div></div>`);
+                fa.horarioDTO.forEach(h => {
+                    card.find('div').append(
+                        `<button class="btn btn-outline-primary btn-sm slot-btn"
+                            onclick="selectSlot(${h.idDoctorHorarioDetalle}, '${fa.fecha}', '${h.turnoHora}', this)">
+                            ${h.turno} ${h.turnoHora}
+                        </button>`
+                    );
+                });
+                cont.append(card);
+            });
+            showStep(3);
+        });
+    }
+
+    function selectSlot(id, fecha, hora, btn) {
+        $('.slot-btn').removeClass('btn-primary').addClass('btn-outline-primary');
+        $(btn).removeClass('btn-outline-primary').addClass('btn-primary');
+        selectedSlot = id;
+        selectedFecha = fecha;
+        showStep(4);
+    }
+
+    function buscarPaciente() {
+        const cedula = $('#txtCedula').val().trim();
+        if (!cedula) { showAlert('Ingresa tu cédula', 'warning'); return; }
+        $.get(`/AgendaPublica/BuscarPaciente?cedula=${cedula}&idTenant=${idTenant}`, function (res) {
+            if (res.data) {
+                $('#txtNombre').val(res.data.nombre).prop('readonly', true);
+                $('#txtApellido').val(res.data.apellido).prop('readonly', true);
+                $('#txtCorreo').val(res.data.correo).prop('readonly', true);
+                showAlert('Paciente encontrado ✓', 'success');
+            } else {
+                $('#txtNombre, #txtApellido, #txtCorreo').val('').prop('readonly', false);
+                showAlert('Paciente no registrado. Completa tus datos.', 'info');
+            }
+        });
+    }
+
+    function confirmarReserva() {
+        const cedula = $('#txtCedula').val().trim();
+        const nombre = $('#txtNombre').val().trim();
+        const apellido = $('#txtApellido').val().trim();
+        const correo = $('#txtCorreo').val().trim();
+
+        if (!cedula || !nombre || !apellido) {
+            showAlert('Completa todos los campos obligatorios', 'warning');
+            return;
+        }
+
+        const payload = {
+            idTenant, cedula, nombre, apellido, correo,
+            idDoctorHorarioDetalle: selectedSlot,
+            fechaCita: selectedFecha
+        };
+
+        $.ajax({
+            url: '/AgendaPublica/Reservar',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(payload),
+            success: function (res) {
+                if (res.data === '' || res.data === null) {
+                    $('.step').removeClass('active');
+                    $('#stepOk').addClass('active');
+                } else {
+                    showAlert(res.data, 'danger');
+                }
+            }
+        });
+    }
+</script>
+</body>
+</html>
